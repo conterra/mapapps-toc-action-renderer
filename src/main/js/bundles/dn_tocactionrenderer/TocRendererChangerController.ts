@@ -29,14 +29,15 @@ import { TocRendererChangerModel, TocRendererChangerModelProperties } from "./To
 import type { InjectedReference } from "apprt-core/InjectedReference";
 import { HeatmapColorStop, RendererChangeEvent, RGBAColor } from "./api";
 
-type SupportedLayer = __esri.FeatureLayer | __esri.OGCFeatureLayer | __esri.CSVLayer | __esri.GeoJSONLayer;
+type SupportedLayer = (__esri.FeatureLayer | __esri.OGCFeatureLayer | __esri.CSVLayer | __esri.GeoJSONLayer) & {
+    tocOriginalRenderer?: __esri.RendererUnion | null;
+};
 
 export class TocRendererChangerController {
     private vm: Vue;
     private model!: InjectedReference<TocRendererChangerModel>;
     private _mapWidgetModel: InjectedReference<MapWidgetModel>;
     private selectedLayer: any;
-    private oldRenderer!: {[key: string]: __esri.Renderer | undefined};
     private rendererDefaults!: Partial<TocRendererChangerModelProperties>;
     private suppressRendererUpdate = false;
 
@@ -78,8 +79,6 @@ export class TocRendererChangerController {
     }
 
     initProperties(): void {
-        this.oldRenderer = {};
-
         const model = this.model!;
         // deep-cloned so later edits can never mutate the stored defaults
         this.rendererDefaults = this.clone({
@@ -114,8 +113,9 @@ export class TocRendererChangerController {
                     type: item.type
                 };
             });
-            if (!(selectedLayer.id in this.oldRenderer)) {
-                this.oldRenderer[selectedLayer.id] = selectedLayer.renderer?.clone();
+            // Preserve snapshots restored from app state, including an explicit absence of a renderer.
+            if (selectedLayer.tocOriginalRenderer === undefined) {
+                selectedLayer.tocOriginalRenderer = selectedLayer.renderer?.clone() ?? null;
             }
             model.symbolApplicable = selectedLayer.geometryType === "point";
             model.currentGeometryType = selectedLayer.geometryType;
@@ -559,9 +559,9 @@ export class TocRendererChangerController {
      * resets the widget to match it.
      */
     public resetRenderer(): void {
-        const layer = this.selectedLayer;
-        const originalRenderer = this.oldRenderer[layer.id];
-        layer.renderer = originalRenderer;
+        const layer: SupportedLayer = this.selectedLayer;
+        const originalRenderer = layer.tocOriginalRenderer;
+        layer.renderer = originalRenderer?.clone() ?? null;
         this.removeRendererWidget();
 
         if (originalRenderer) {
